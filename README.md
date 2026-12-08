@@ -2,6 +2,7 @@
 
 PtWorker is a .NET 10 Worker Service that periodically retrieves power trades from the provided PowerService library, aggregates trade volumes by period and generates CSV output files containing the resulting power position.
 
+Has been made to answer the Coding Challenge from AXSO TIM (axso_etrm_coding_challenge) received on **04/12/2026** from **Lauren David - Axpo Group**.
 ## Features
 
 - Periodic execution using a configurable interval.
@@ -61,9 +62,9 @@ Output format:
 
 ```csv
 Local Time,Volume
-23:00,5374.94
-00:00,4129.10
-01:00,6810.22
+23:00,5374.945
+00:00,4129.104
+01:00,6810.220
 ```
 
 ## Running the Application
