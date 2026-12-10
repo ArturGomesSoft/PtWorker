@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Options;
+using PtWorker.Scheduling;
 using PtWorker.Services;
 using PtWorker.Settings;
+using System.Diagnostics;
 using System.Runtime;
 
 namespace PtWorker
@@ -18,64 +20,117 @@ namespace PtWorker
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-
-            // This information could be logged in the constructor, but we want to log it when the worker starts running,
-            // so that we can see the settings that were used for this run.
             logger.LogInformation("Worker started");
-            string pluralMinutes = settings.IntervalMinutes > 1 ? "minutes" : "minute";
-            logger.LogInformation("Interval: {IntervalMinutes} {pluralMinutes}", settings.IntervalMinutes, pluralMinutes);
-            logger.LogInformation("Output folder: {OutputFolder}", settings.OutputFolder);
+            string pluralMinutes = settings.IntervalMinutes == 1 ? "minute" : "minutes";
+            logger.LogInformation("Interval: {IntervalMinutes} {PluralMinutes}", settings.IntervalMinutes, pluralMinutes);
+            logger.LogInformation("Output folder: {OutputFolder}", Path.GetFullPath(settings.OutputFolder));
 
-            // This timer will guarantee that the worker will run at the specified interval,
-            // even if the extraction process takes longer than expected.
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(settings.IntervalMinutes));
+            // Generate a scheduler so we cab guarantie that no extraction is missed, as stated in the specs.            
+            var scheduler = new ExtractionScheduler(settings.IntervalMinutes);
+
+            // A stop watch avoids problems with system clock changes (an admin can change the system clock).
+            var clock = Stopwatch.StartNew();
+
+            // First extraction is scheduled immediately.
+            var nextExecution = TimeSpan.Zero;
 
             try
             {
-                // First extraction runs immediately, because the timer will only tick after the specified interval has passed.
-                // The specifications require the first extraction to run immediately, so we need to call the extraction method directly here.
-                await RunExtraction(stoppingToken);
-
-                // the next extractions will run at the specified interval until the worker is stopped.
-                while (await timer.WaitForNextTickAsync(stoppingToken))
+                while (!stoppingToken.IsCancellationRequested)
                 {
+                    var remaining = scheduler.GetRemainingDelay(nextExecution, clock.Elapsed);
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        await Task.Delay(remaining, stoppingToken);
+                    }
+                    else if (nextExecution > TimeSpan.Zero)
+                    {
+                        var delay = clock.Elapsed - nextExecution;
+                        logger.LogWarning("Scheduled extraction is {DelaySeconds:F1} seconds late", delay.TotalSeconds);
+                    }
+
+                    stoppingToken.ThrowIfCancellationRequested();
+
                     await RunExtraction(stoppingToken);
+
+                    // Advance from the previous scheduled time, not from the extraction completion time.
+                    nextExecution = scheduler.GetNextExecution(nextExecution);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                // Normal shutdown
+                // Normal shutdown.
             }
         }
-        
         private async Task RunExtraction(CancellationToken stoppingToken)
         {
-            try
-            {
-                // We have to be sure that the day is correct for the London timezone,
-                // as the API expects the date in that timezone.
-                var londonNow = TimeZoneInfo.ConvertTime(DateTime.UtcNow, LondonTimeZone);
-                var tradingDate = londonNow.Date;
+            const int maxAttempts = 3;
+            var retryDelay = TimeSpan.FromSeconds(5);
 
-                // Reading trades from the API and aggregating them according the specifications
-                var trades = await powerTradingService.GetTradesAsync(tradingDate);
-                if (trades == null || !trades.Any())
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                stoppingToken.ThrowIfCancellationRequested();
+
+                try
                 {
-                    logger.LogInformation("No trades found for trading date {TradingDate:yyyy-MM-dd}", tradingDate);
+                    await ExecuteExtraction(stoppingToken);
+                    // Extraction finished successfully.
                     return;
                 }
-                var pluralTrades = trades.Count() == 1 ? "trade" : "trades";
-                logger.LogInformation("Retrieved {TradeCount} {trades} for trading date {TradingDate:yyyy-MM-dd}", trades.Count(), pluralTrades, tradingDate);
-                var positions = positionAggregator.Aggregate(trades);
-                var fileName = await csvExportService.ExportAsync(positions, stoppingToken);
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    // Throw cancellation to the caller (ExecuteAsync).
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // We should attempt again to make the extraction, since the specs say "It is not acceptable to miss a scheduled extract."
+                    // Log the exception and retry if we haven't reached the maximum number of attempts.
+                    if (attempt == maxAttempts)
+                    {
+                        logger.LogError(ex, "Extraction failed after {MaxAttempts} attempts.", maxAttempts);
+                        return;
+                    }
 
-                logger.LogInformation("CSV generated: {File}", fileName);
+                    logger.LogWarning(ex, "Extraction attempt {Attempt}/{MaxAttempts} failed. " +
+                                      "Retrying in {RetrySeconds} seconds.",
+                                      attempt, maxAttempts, retryDelay.TotalSeconds);
+
+                    await Task.Delay(retryDelay, stoppingToken);
+                }
             }
-            catch (Exception ex)
+        }
+
+        private async Task ExecuteExtraction(CancellationToken stoppingToken)
+        {
+            // We have to be sure that the day is correct for the London timezone,
+            // as the API expects the date in that timezone.
+            var londonNow = TimeZoneInfo.ConvertTime(DateTime.UtcNow, LondonTimeZone);
+
+            var tradingDate = londonNow.Date;
+
+            // Reading trades from the API and aggregating them according to the specifications.
+            var trades = await powerTradingService.GetTradesAsync(tradingDate);
+
+            stoppingToken.ThrowIfCancellationRequested();
+
+            if (trades == null || !trades.Any())
             {
-                logger.LogError(ex, "An error occurred while running the extraction.");
+                logger.LogInformation("No trades found for trading date {TradingDate:yyyy-MM-dd}", tradingDate);
+                return;
             }
-            await Task.CompletedTask;
+
+            var tradeList = trades.ToList();
+
+            var pluralTrades = tradeList.Count == 1 ? "trade" : "trades";
+            logger.LogInformation("Retrieved {TradeCount} {TradeWord} for trading date {TradingDate:yyyy-MM-dd}",
+                                   tradeList.Count, pluralTrades, tradingDate);
+
+            // Aggregate the trades into positions and export them to a CSV file.
+            var positions = positionAggregator.Aggregate(tradeList);
+            var fileName = await csvExportService.ExportAsync(positions, stoppingToken);
+
+            logger.LogInformation("CSV generated: {File}", fileName);
         }
 
         public override async Task StopAsync(CancellationToken cancellationToken)

@@ -20,7 +20,15 @@ namespace PtWorker
 
             builder.Services.AddSerilog();
 
-            builder.Services.Configure<WorkerSettings>(builder.Configuration.GetSection(nameof(WorkerSettings)));
+            //builder.Services.Configure<WorkerSettings>(builder.Configuration.GetSection(nameof(WorkerSettings)));
+
+            // Thye configuration file is validated on startup, so we can be sure that the settings are valid when the worker starts.
+            builder.Services.AddOptions<WorkerSettings>()
+                            //.Bind(builder.Configuration.GetSection(nameof(WorkerSettings)))
+                            .Bind(builder.Configuration.GetSection("WorkerSettings"))
+                            .Validate(settings => settings.IntervalMinutes > 0, "IntervalMinutes must be greater than zero.")
+                            .Validate(settings => !string.IsNullOrWhiteSpace(settings.OutputFolder), "OutputFolder cannot be empty.")
+                            .ValidateOnStart();
 
             builder.Services.AddHostedService<Worker>();
 
