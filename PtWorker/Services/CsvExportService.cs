@@ -37,9 +37,9 @@ namespace PtWorker.Services
             // Each line is a CSV row with the local time and the aggregated volume for that period
             foreach (var position in positions)
             {
-                // Write the local time and volume, formatted to 3 decimal places, using invariant culture
+                // Write the local time and volume, formatted to 2 decimal places, using invariant culture
                 // to ensure consistent formatting regardless of the system's locale.
-                await writer.WriteLineAsync($"{position.LocalTime},{position.Volume.ToString("F3", CultureInfo.InvariantCulture)}");
+                await writer.WriteLineAsync($"{position.LocalTime},{position.Volume.ToString("F2", CultureInfo.InvariantCulture)}");
             }
             return filePath;
         }

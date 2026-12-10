@@ -26,27 +26,28 @@ namespace PtWorker
             logger.LogInformation("Interval: {IntervalMinutes} {pluralMinutes}", settings.IntervalMinutes, pluralMinutes);
             logger.LogInformation("Output folder: {OutputFolder}", settings.OutputFolder);
 
+            // This timer will guarantee that the worker will run at the specified interval,
+            // even if the extraction process takes longer than expected.
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(settings.IntervalMinutes));
+
             try
             {
-                // Run the extraction process in a loop until the worker is stopped
-                while (!stoppingToken.IsCancellationRequested)
-                {
-                    // Load the data from the API and process it
-                    //logger.LogInformation("Worker start running at: {time}", DateTimeOffset.Now);
-                    await RunExtraction(stoppingToken);
-                    //logger.LogInformation("Worker finished running at: {time}", DateTimeOffset.Now);
-                    //logger.LogInformation("Worker will run again in {interval} {minutes}", settings.IntervalMinutes, pluralMinutes);
+                // First extraction runs immediately, because the timer will only tick after the specified interval has passed.
+                // The specifications require the first extraction to run immediately, so we need to call the extraction method directly here.
+                await RunExtraction(stoppingToken);
 
-                    // Wait for the specified interval before running again
-                    await Task.Delay(TimeSpan.FromMinutes(settings.IntervalMinutes), stoppingToken);
+                // the next extractions will run at the specified interval until the worker is stopped.
+                while (await timer.WaitForNextTickAsync(stoppingToken))
+                {
+                    await RunExtraction(stoppingToken);
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                //logger.LogInformation("Worker shutdown requested.");
+                // Normal shutdown
             }
         }
-
+        
         private async Task RunExtraction(CancellationToken stoppingToken)
         {
             try

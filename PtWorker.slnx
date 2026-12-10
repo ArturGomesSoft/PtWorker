@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="PtWorker/PtWorker.csproj" />
+  <Project Path="PtWorks.Tests/PtWorks.Tests.csproj" Id="4e93e04f-f3c3-442d-84bc-a3884970ad9a" />
 </Solution>
