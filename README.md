@@ -126,6 +126,54 @@ PtWorker
 - Trade volumes are aggregated by period.
 - Generated files use local trading period times as defined by the challenge specifications.
 
+## Daylight Saving Time (DST) Considerations
+
+The application uses the Europe/London time zone, as required by
+the coding challenge specifications.
+
+The trading date is determined using the Europe/London time zone,
+rather than relying on the local time zone of the machine running
+the application.
+
+### Trading Periods
+
+According to the specifications, the first trading period starts
+at 23:00 on the previous calendar day.
+
+The current implementation maps trading periods to local hours
+assuming a standard 24-period trading day.
+
+### DST Transitions
+
+During Daylight Saving Time transitions, a calendar day in the
+Europe/London time zone may contain 23 or 25 hours instead of 24.
+
+The provided PowerService.dll is responsible for supplying the
+trading periods, but its behavior during DST transitions has
+not been explicitly documented or verified.
+
+In particular, it is unclear whether the library returns:
+
+- 23 periods when clocks move forward.
+- 25 periods when clocks move backward.
+- A fixed set of 24 periods using an internal trading convention.
+
+### Current Implementation and Limitations
+
+The application aggregates volumes using the period numbers
+returned by PowerService.dll.
+
+The conversion from period numbers to local hours currently
+assumes a standard 24-period trading day.
+
+Consequently, the correct representation of local hours during
+DST transitions cannot be guaranteed without further information
+about the library's behavior.
+
+This limitation has been identified and documented deliberately,
+rather than introducing any assumptions about the behavior of the
+provided trading library, other than those that are documented.
+
 ## Scheduling
 
 The application runs an extraction immediately at startup.
