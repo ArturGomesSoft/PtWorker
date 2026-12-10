@@ -20,6 +20,7 @@ namespace PtWorker
 
             builder.Services.AddSerilog();
 
+            // Old method to load the configuration file, but it doesn't validate the settings on startup.
             //builder.Services.Configure<WorkerSettings>(builder.Configuration.GetSection(nameof(WorkerSettings)));
 
             // Thye configuration file is validated on startup, so we can be sure that the settings are valid when the worker starts.
