@@ -20,7 +20,7 @@ Has been made to answer the Coding Challenge from AXSO TIM (axso_etrm_coding_cha
 - Dependency Injection
 - Options Pattern
 - Serilog
-- xUnit (if tests are added)
+- xUnit
 
 ## Configuration
 
@@ -62,9 +62,9 @@ Output format:
 
 ```csv
 Local Time,Volume
-23:00,5374.945
-00:00,4129.104
-01:00,6810.220
+23:00,5374.94
+00:00,4129.10
+01:00,6810.22
 ```
 
 ## Running the Application
@@ -102,18 +102,22 @@ CSV generated: Output\PowerPosition_20261208_2157.csv
 ```text
 PtWorker
 │
-├── Models
-├── Services
-├── Settings
-├── Libraries
-│   └── PowerService.dll
+├── PtWorker
+│   ├── Libraries
+│   ├── Models
+│   ├── Scheduling
+│   ├── Services
+│   ├── Settings
+│   ├── Program.cs
+│   ├── Worker.cs
+│   └── appsettings.json
 │
-├── Output
-├── logs
+├── PtWorker.Tests
+│   ├── Scheduling
+│   └── Services
 │
-├── Program.cs
-├── Worker.cs
-└── appsettings.json
+├── PtWorker.slnx
+└── README.md
 ```
 
 ## Assumptions
@@ -121,6 +125,49 @@ PtWorker
 - The provided PowerService.dll is available in the Libraries folder.
 - Trade volumes are aggregated by period.
 - Generated files use local trading period times as defined by the challenge specifications.
+
+## Scheduling
+
+The application runs an extraction immediately at startup.
+
+Subsequent extractions follow the configured interval.
+
+The scheduler uses a monotonic clock to avoid timing
+problems caused by system clock adjustments.
+
+If an extraction takes longer than expected, delayed
+scheduled executions are processed sequentially.
+
+## Error Handling
+
+The application handles extraction failures without
+terminating the Worker.
+
+Failed extractions are retried up to three times,
+with a five-second delay between attempts.
+
+If all attempts fail, the error is logged and the
+Worker continues processing subsequent scheduled
+extractions.
+
+## Unit Tests
+
+The solution includes unit tests using xUnit.
+
+Tests cover:
+
+- Power position aggregation.
+- Positive and negative trade volumes.
+- Empty trade collections.
+- CSV file generation and formatting.
+- CSV filename validation.
+- Extraction scheduling calculations.
+
+Run all tests using:
+
+```bash
+dotnet test
+```
 
 ## Notes
 
